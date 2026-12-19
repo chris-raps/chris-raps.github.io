@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#3b84ee">
+  <meta name="theme-color" content="#74b1f5">
   <meta name="description" content="Chris Raptopoulos: statistical learning, decision making, and a pixel-art Toronto skyline.">
   <title>Chris Raptopoulos</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,7 +14,7 @@
     body {
       min-height: 100vh;
       overflow-x: hidden;
-      background: #3b84ee;
+      background: #74b1f5;
       color: #0a1a33;
       font-family: "Times New Roman", Times, Tinos, serif;
       -webkit-font-smoothing: antialiased;
@@ -72,6 +72,14 @@
     .tree ul { list-style: none; margin: 0; padding: 0 0 0 9px; }
     .tree li { position: relative; padding-left: 26px; line-height: 1.4; }
     .tree li a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .tree li:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.7em;
+      bottom: 0;
+      border-left: 2px solid #0a1a33;
+    }
     .tree li::before {
       content: "";
       position: absolute;
@@ -141,8 +149,9 @@
       <nav class="tree" aria-label="Projects">
         <a class="tree-root" href="https://github.com/chris-raps">GitHub&nbsp;<span aria-hidden="true">&#8599;</span></a>
         <ul>
-          <!-- Placeholder: swap the href for the repo URL once it is public. -->
+          <!-- Placeholders: swap each href for its repo URL once it is public. -->
           <li><a href="https://github.com/chris-raps">Transformer model in Python from scratch</a></li>
+          <li><a href="https://github.com/chris-raps">Causal policy model in Python</a></li>
         </ul>
       </nav>
     </div>
@@ -243,7 +252,7 @@
 
     /* ---------- palette ---------- */
 
-    const SKY = ["#3b84ee", "#4691f2", "#529ff7", "#61adfb", "#74bcff", "#8ccbff", "#a9d8fa", "#c9dcee", "#e6d6d8", "#f6d3c4", "#fad8c0"];
+    const SKY = ["#74b1f5", "#7eb9f7", "#89c2f9", "#95cbfb", "#a3d4fd", "#b3ddff", "#c5e4fb", "#d8e4ef", "#eadedf", "#f6dccc", "#fadfc8"];
     const WATER = ["#5aa3cc", "#3f8fc0", "#2e7db1", "#24699d", "#1c5a8b"];
     const GLINT = ["#ffe2a8", "#fff1d2", "#ffd28e"];
 
