@@ -37,7 +37,7 @@
       z-index: 1;
       box-sizing: border-box;
       max-width: 1440px;
-      padding: 72px 80px 48px;
+      padding: 60px 80px 48px;
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-areas: "name side" "about side";
@@ -53,8 +53,9 @@
       font-weight: 400;
       letter-spacing: -0.02em;
     }
-    .about { grid-area: about; max-width: 560px; }
-    .bio { margin: 0; font-size: 19px; line-height: 1.4; }
+    .about { grid-area: about; max-width: 600px; }
+    .bio { margin: 0; font-size: 18px; line-height: 1.42; }
+    .bio + .bio { margin-top: 0.8em; }
     .bio a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 
     .side { grid-area: side; display: flex; flex-direction: column; gap: 22px; }
@@ -145,6 +146,7 @@
     <h1 class="name"><span data-keep-clear="name">Chris Raptopoulos</span></h1>
     <div class="about" data-keep-clear="text">
       <p class="bio">Exploring the fascinating world of statistical learning through open courseware and YouTube. Information science grad from UC Berkeley, back in management consulting, but trying to quantify everything to be better decision makers, and attempting to learn the best ways to use ML in decision making, whether that be strategy &amp; operations roles, product strategy or whatever else. Funny enough, in my first machine learning class, both surveys put me in the top bucket for hours spent per assignment each week (aka it was challenging&hellip; but rewarding). But turns out hours are a decent predictor of getting through, and I&rsquo;m still running that experiment! Also built a simple but much-needed Google Slides <a href="https://arccharts.com">plugin</a> for charting data for leadership audiences, with a systems-thinking flavour. It&rsquo;s now used by students at a couple of cool colleges, and by a lab for soft systems and strategic foresight!</p>
+      <p class="bio">I find teaching very rewarding and hope to return to it one day. I was selected for the Outstanding Graduate Student Instructor (OGSI) Award at Cal&rsquo;s Haas School of Business (avg. 6.84/7 effectiveness rating across four semesters and 300+ students). We&rsquo;ll see what&rsquo;s next!</p>
     </div>
     <div class="side">
       <figure class="portrait" data-keep-clear="photo">
@@ -751,13 +753,17 @@
       const P = Math.max(2, Math.round(Math.sqrt(vw * vh) / 300));
       const W = Math.ceil(vw / P);
       const left = Math.floor((vw - W * P) / 2);
+      const QH_CSS = 12;
 
       // Leave room for the text: beside it on wide screens, below it on narrow ones.
       const keep = keepClear(left, P);
       const text = keep.text;
       const beside = !text || text.x1 + 94 < W;
       const textBottom = Math.max(0, ...Object.values(keep).map((k) => k.y1)) * P;
-      const sceneH = Math.max(vh, Math.ceil(textBottom + (beside ? 160 : vh * 0.62)));
+      // Beside the text, leave enough height under it for rooftops, the quay and the lake.
+      const sceneH = beside
+        ? Math.max(vh, Math.ceil((textBottom + 120 + QH_CSS * P) / 0.81))
+        : Math.max(vh, Math.ceil(textBottom + vh * 0.62));
       const H = Math.ceil(sceneH / P);
 
       canvas.width = W;
