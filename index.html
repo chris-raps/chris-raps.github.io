@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3b84ee">
+  <meta name="description" content="Pixel-art Toronto skyline background.">
+  <title>Toronto Pixel Skyline</title>
+  <style>
+    html, body { margin: 0; height: 100%; }
+    body { overflow: hidden; background: #3b84ee; }
+    #scene {
+      position: fixed;
+      display: block;
+      image-rendering: -webkit-optimize-contrast;
+      image-rendering: crisp-edges;
+      image-rendering: pixelated;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene" role="img" aria-label="Pixel-art Toronto skyline at golden hour: the CN Tower, Rogers Centre and the financial district over Lake Ontario, with a red TTC streetcar running along the waterfront.">Pixel-art Toronto skyline.</canvas>
+
+  <script>
+  (() => {
+    "use strict";
+
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    /* ---------- helpers ---------- */
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    // Seeded RNG so the skyline is identical on every visit.
+    const seeded = (seed) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const layer = (w, h) => {
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, w);
+      c.height = Math.max(1, h);
+      const g = c.getContext("2d");
+      g.imageSmoothingEnabled = false;
+      return [c, g];
+    };
+
+    const rect = (g, x, y, w, h, color) => {
+      if (w <= 0 || h <= 0) return;
+      g.fillStyle = color;
+      g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    };
+
+    const sprite = (g, rows, x, y, pal) => {
+      for (let j = 0; j < rows.length; j++) {
+        for (let i = 0; i < rows[j].length; i++) {
+          const color = pal[rows[j][i]];
+          if (color) rect(g, x + i, y + j, 1, 1, color);
+        }
+      }
+    };
+
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+    const bayer = (x, y) => BAYER[(y & 3) * 4 + (x & 3)];
+
+    // Banded gradient with ordered dithering only at the band edges.
+    const ditherRows = (img, W, y0, y1, stops, curve) => {
+      const cols = stops.map(rgb);
+      const n = cols.length - 1;
+      for (let y = y0; y < y1; y++) {
+        const t = Math.pow((y - y0) / Math.max(1, y1 - y0 - 1), curve);
+        const p = t * n;
+        const i = Math.min(n - 1, Math.floor(p));
+        const f = clamp((p - i - 0.5) * 4 + 0.5, 0, 1);
+        for (let x = 0; x < W; x++) {
+          const c = f > bayer(x, y) ? cols[i + 1] : cols[i];
+          const k = (y * W + x) * 4;
+          img.data[k] = c[0];
+          img.data[k + 1] = c[1];
+          img.data[k + 2] = c[2];
+          img.data[k + 3] = 255;
+        }
+      }
+    };
+
+    /* ---------- palette ---------- */
+
+    const SKY = ["#3b84ee", "#4691f2", "#529ff7", "#61adfb", "#74bcff", "#8ccbff", "#a9d8fa", "#c9dcee", "#e6d6d8", "#f6d3c4", "#fad8c0"];
+    const WATER = ["#5aa3cc", "#3f8fc0", "#2e7db1", "#24699d", "#1c5a8b"];
+    const GLINT = ["#ffe2a8", "#fff1d2", "#ffd28e"];
+
+    const PAL = {
+      haze: [
+        { b: "#a8dce7", l: "#c6edf0", s: "#94cedd", w: "#c4eaf0", ws: "#a0d4e0" },
+        { b: "#9dd5e3", l: "#bde8ee", s: "#8ac7d9", w: "#bce6ee", ws: "#97cddc" },
+      ],
+      mid: [
+        { b: "#2fa9c4", l: "#8fe6ea", s: "#1d86ab", w: "#bdf5f0", ws: "#4fa9c4" },
+        { b: "#249bbd", l: "#7fdde5", s: "#187aa2", w: "#b0efee", ws: "#469fbe" },
+        { b: "#3bb5cb", l: "#9cecec", s: "#2290b1", w: "#cbf8f2", ws: "#5bb7cd" },
+        { b: "#1f8fb6", l: "#6fd2df", s: "#146f99", w: "#a5ebeb", ws: "#3d95b9" },
+      ],
+      front: [
+        { b: "#17739e", l: "#48aac8", s: "#105a82", w: "#86d8e0", ws: "#2b80a5" },
+        { b: "#1a80a8", l: "#55b8d0", s: "#12628a", w: "#93e0e4", ws: "#308cb0" },
+        { b: "#13668f", l: "#3f9dbd", s: "#0d5076", w: "#79cbd8", ws: "#24759d" },
+      ],
+      fcp: { b: "#e6f5f2", l: "#ffffff", s: "#b5d6d8", w: "#c9e5e5", ws: "#9fc4c9" },
+      scotia: { b: "#c8675a", l: "#e8917d", s: "#9b4a48", w: "#a65350", ws: "#7d393d" },
+      rbc: { b: "#efb24a", l: "#ffdd92", s: "#c58a30", w: "#ffe6ac", ws: "#a9732b" },
+      td: { b: "#21405a", l: "#4f8198", s: "#172f44", w: "#3d6c84", ws: "#284a60" },
+      glass: { b: "#4ea5d8", l: "#9ad9f2", s: "#3482b8", w: "#ace3f5", ws: "#5b9bcb" },
+    };
+
+    /* ---------- buildings ---------- */
+
+    // A shaded box: lit left edge and roofline, shadowed right side (sun is in the west).
+    const box = (g, x, y, w, h, c, shadeFrom) => {
+      if (w <= 0 || h <= 0) return;
+      const sx = shadeFrom ?? x + w - Math.max(1, Math.round(w * 0.32));
+      rect(g, x, y, w, h, c.b);
+      rect(g, Math.max(x + 1, sx), y, x + w - Math.max(x + 1, sx), h, c.s);
+      rect(g, x, y, 1, h, c.l);
+      rect(g, x, y, Math.max(1, sx - x), 1, c.l);
+    };
+
+    const building = (g, o) => {
+      const { x, w, base, c } = o;
+      const r = o.r || null;
+      const win = o.win || "grid";
+      const roof = o.roof || "flat";
+      const glintP = o.glint ?? 0.05;
+      let h = Math.max(3, Math.round(o.h));
+      const shadeX = x + w - Math.max(1, Math.round(w * 0.32));
+      const pick = (xx, lit, shade) => (xx < shadeX ? lit : shade);
+
+      if (roof === "curve") {
+        // Sail-shaped top, tall on the left (L Tower).
+        for (let i = 0; i < w; i++) {
+          const xx = x + i;
+          const hc = h - Math.round(Math.pow(i / Math.max(1, w - 1), 1.7) * h * 0.3);
+          const ty = base - hc;
+          rect(g, xx, ty, 1, hc, i === 0 ? c.l : pick(xx, c.b, c.s));
+          rect(g, xx, ty, 1, 1, pick(xx, c.l, c.b));
+          if (i > 0 && i < w - 1) {
+            for (let yy = ty + 2; yy < base - 1; yy += 2) rect(g, xx, yy, 1, 1, pick(xx, c.w, c.ws));
+          }
+        }
+        return;
+      }
+
+      if (roof === "notch") h -= 4;
+      if (roof === "saw") h -= 2;
+      const top = base - h;
+      box(g, x, top, w, h, c, shadeX);
+
+      for (let yy = top + 2; yy < base - 1; yy++) {
+        const ly = yy - top;
+        for (let xx = x + 1; xx < x + w - 1; xx++) {
+          const lx = xx - x;
+          let on = false;
+          let color = pick(xx, c.w, c.ws);
+          switch (win) {
+            case "grid": on = lx % 2 === 1 && ly % 2 === 0; break;
+            case "strip": on = ly % 2 === 0; break;
+            case "bands": on = ly % 3 === 0; break;
+            case "mullion": on = lx % 2 === 1 && ly % 6 !== 0; break;
+            case "faint": on = lx % 3 === 1 && ly % 3 === 0; break;
+            case "saw":
+              on = lx % 3 !== 1;
+              color = lx % 3 === 0 ? pick(xx, c.w, c.ws) : pick(xx, c.s, c.ws);
+              break;
+          }
+          if (!on) continue;
+          if (r && xx < shadeX && glintP > 0 && r() < glintP) color = GLINT[Math.floor(r() * GLINT.length)];
+          rect(g, xx, yy, 1, 1, color);
+        }
+      }
+
+      const mid = x + (w >> 1);
+      switch (roof) {
+        case "step":
+          box(g, x + 2, top - 3, w - 4, 3, c, shadeX);
+          if (w >= 11) box(g, x + 4, top - 5, w - 8, 2, c, shadeX);
+          break;
+        case "mast":
+          box(g, x + 2, top - 2, w - 4, 2, c, shadeX);
+          rect(g, mid, top - 9, 1, 7, c.l);
+          break;
+        case "fcp":
+          rect(g, x + 1, top - 1, w - 2, 1, c.s);
+          rect(g, x + 3, top - 5, 1, 4, "#9db8bd");
+          rect(g, x + w - 4, top - 4, 1, 3, "#9db8bd");
+          break;
+        case "notch":
+          for (let i = 0; i < w; i++) {
+            const e = Math.max(0, 4 - Math.min(i, w - 1 - i));
+            if (!e) continue;
+            rect(g, x + i, top - e, 1, e, i === 0 ? c.l : pick(x + i, c.b, c.s));
+            rect(g, x + i, top - e, 1, 1, pick(x + i, c.l, c.b));
+          }
+          break;
+        case "crown":
+          box(g, x + 1, top - 2, w - 2, 2, c, shadeX);
+          box(g, x + 3, top - 4, w - 6, 2, c, shadeX);
+          rect(g, mid, top - 8, 1, 4, c.l);
+          break;
+        case "saw":
+          for (let i = 0; i < w; i++) {
+            if (i % 3 === 2) continue;
+            rect(g, x + i, top - 2, 1, 2, pick(x + i, i % 3 === 0 ? c.l : c.b, c.s));
+          }
+          break;
+        case "slant":
+          for (let i = 0; i < w; i++) {
+            const e = Math.round((w - 1 - i) * 0.6);
+            if (!e) continue;
+            rect(g, x + i, top - e, 1, e, i === 0 ? c.l : pick(x + i, c.b, c.s));
+            rect(g, x + i, top - e, 1, 1, pick(x + i, c.l, c.b));
+          }
+          break;
+        default:
+          if (r && w > 6 && r() < 0.5) rect(g, x + 2 + Math.floor(r() * (w - 5)), top - 1, 2, 1, c.s);
+      }
+    };
+
+    /* ---------- landmarks ---------- */
+
+    const cnTower = (g, cx, base, Ht) => {
+      const C = { hi: "#ffffff", l: "#eef9f6", m: "#cfe9e7", s: "#a4ccd0", d: "#78acba", win: "#2c6884", wl: "#92dbeb", ws: "#4e98b4" };
+      const odd = (v) => { v = Math.round(v); return v % 2 ? v : v + 1; };
+      const row = (y, w, cl, cs, split = 0.56) => {
+        const x0 = cx - (w - 1) / 2;
+        const nl = Math.max(1, Math.round(w * split));
+        rect(g, x0, y, nl, 1, cl);
+        rect(g, x0 + nl, y, w - nl, 1, cs);
+      };
+      const top = base - Ht;
+      const podC = base - Math.round(Ht * 0.62);
+      const spC = base - Math.round(Ht * 0.8);
+      const podBot = podC + 4;
+
+      // Tapered shaft flaring into three legs.
+      for (let y = base - 1; y > podBot; y--) {
+        const t = (base - 1 - y) / (base - 1 - podBot);
+        const w = odd(5 + Math.pow(1 - t, 2.4) * 9);
+        row(y, w, C.l, C.s);
+        if (w >= 9) {
+          rect(g, cx - 2, y, 1, 1, C.m);
+          rect(g, cx + 2, y, 1, 1, C.d);
+        }
+      }
+
+      // Main pod.
+      const pod = [
+        [-5, 5, "roof"], [-4, 9, "roof"], [-3, 11, "roof"],
+        [-2, 13, "win"], [-1, 13, "win"],
+        [0, 15, "rim"], [1, 15, "under"],
+        [2, 11, "win"], [3, 9, "roof"], [4, 7, "low"],
+      ];
+      for (const [dy, w, kind] of pod) {
+        const y = podC + dy;
+        if (kind === "roof") row(y, w, C.l, C.s);
+        else if (kind === "rim") row(y, w, C.hi, C.m, 0.6);
+        else if (kind === "under") row(y, w, C.s, C.d, 0.5);
+        else if (kind === "low") row(y, w, C.m, C.s);
+        else {
+          row(y, w, C.win, C.win);
+          const x0 = cx - (w - 1) / 2;
+          for (let i = 1; i < w - 1; i += 2) rect(g, x0 + i, y, 1, 1, i < w * 0.6 ? C.wl : C.ws);
+        }
+      }
+
+      // Upper shaft, SkyPod, antenna.
+      for (let y = podC - 6; y > spC + 1; y--) row(y, 3, C.l, C.s);
+      row(spC + 1, 3, C.s, C.d);
+      row(spC, 5, C.hi, C.m, 0.6);
+      row(spC - 1, 5, C.win, C.win);
+      rect(g, cx - 1, spC - 1, 1, 1, C.wl);
+      rect(g, cx + 1, spC - 1, 1, 1, C.ws);
+      row(spC - 2, 3, C.l, C.s);
+      for (let y = spC - 3; y > top; y--) rect(g, cx, y, 1, 1, C.l);
+      row(spC - 3, 3, C.l, C.s);
+      row(Math.round(spC - 3 - (spC - 3 - top) * 0.4), 3, C.l, C.s);
+    };
+
+    const rogersCentre = (g, x, w, base, Ht) => {
+      const wallH = Math.max(4, Math.round(Ht * 0.05));
+      const dh = Math.max(6, Math.round(Ht * 0.085));
+      const sw = Math.round(w * 0.3);
+      rect(g, x, base - wallH, w, wallH, "#cfe2e6");
+      rect(g, x + w - sw, base - wallH, sw, wallH, "#a9c6ce");
+      for (let i = x + 2; i < x + w - 2; i += 3) rect(g, i, base - wallH + 2, 1, wallH - 2, i < x + w - sw ? "#7aa3b1" : "#6d95a4");
+      rect(g, x, base - wallH, w - sw, 1, "#f1fafa");
+      const c = (w - 1) / 2;
+      for (let i = 0; i < w; i++) {
+        const u = (i - c) / c;
+        const hc = Math.round(dh * Math.sqrt(Math.max(0, 1 - u * u)));
+        if (hc <= 0) continue;
+        const xx = x + i;
+        const top = base - wallH - hc;
+        const shade = u > 0.3;
+        rect(g, xx, top, 1, hc, shade ? "#b2ccd3" : "#e2eef0");
+        if (i % 5 === 2) rect(g, xx, top + 1, 1, hc - 1, shade ? "#97b6c0" : "#c3d9df");
+        rect(g, xx, top, 1, 1, shade ? "#d3e4e8" : "#ffffff");
+      }
+      rect(g, x + 1, base - wallH - 1, w - 2, 1, "#86aab7");
+    };
+
+    /* ---------- scene layers ---------- */
+
+    const pickWin = (r) => ["grid", "grid", "strip", "bands", "mullion"][Math.floor(r() * 5)];
+    const pickRoof = (r) => ["flat", "flat", "flat", "step", "mast", "slant"][Math.floor(r() * 6)];
+
+    const buildCity = (S) => {
+      const { W, G, Ht, cx } = S;
+      const [c, g] = layer(W, G);
+      const H = (f) => Math.round(f * Ht);
+      const B = (o) => building(g, { base: G, ...o });
+      const domeW = H(0.32);
+      const domeL = cx - 9 - domeW;
+
+      // Distant haze: midtown towers and low rooftops.
+      {
+        const r = seeded(416);
+        B({ x: cx + 33, w: 8, h: H(0.47), c: PAL.haze[1], win: "faint", roof: "flat" });
+        B({ x: cx + 58, w: 7, h: H(0.36), c: PAL.haze[0], win: "faint", roof: "step" });
+        B({ x: cx - 68, w: 7, h: H(0.3), c: PAL.haze[0], win: "faint", roof: "flat" });
+        for (let x = -8; x < W + 8;) {
+          const w = 7 + Math.floor(r() * 10);
+          const d = Math.abs(x + w / 2 - (cx + 30)) / 160;
+          const f = 0.07 + r() * 0.1 + Math.max(0, 0.2 - d * 0.18);
+          B({ x, w, h: H(f), c: PAL.haze[Math.floor(r() * 2)], win: "faint", roof: r() < 0.3 ? "step" : "flat", r });
+          x += w - 1 + (r() < 0.3 ? 2 : 0);
+        }
+      }
+
+      // West: CityPlace and Liberty Village condos.
+      {
+        const r = seeded(1793);
+        for (let x = cx - 10; x > -16;) {
+          const w = 6 + Math.floor(r() * 7);
+          const d = clamp((cx - x) / 200, 0, 0.55);
+          const f = (0.14 + r() * 0.2) * (1 - d) + (r() < 0.12 ? 0.08 : 0);
+          x -= w + (r() < 0.3 ? 1 + Math.floor(r() * 3) : -1);
+          B({ x, w, h: H(f), c: PAL.mid[Math.floor(r() * 4)], win: pickWin(r), roof: pickRoof(r), r });
+        }
+      }
+
+      // East: St. Lawrence and the east waterfront.
+      {
+        const r = seeded(2026);
+        for (let x = cx + 66; x < W + 16;) {
+          const w = 7 + Math.floor(r() * 7);
+          const d = clamp((x - cx - 60) / 220, 0, 0.55);
+          const f = (0.12 + r() * 0.18) * (1 - d);
+          B({ x, w, h: H(f), c: PAL.mid[Math.floor(r() * 4)], win: pickWin(r), roof: pickRoof(r), r });
+          x += w + (r() < 0.3 ? 1 + Math.floor(r() * 3) : -1);
+        }
+      }
+
+      // Financial district, back to front.
+      {
+        const r = seeded(1976);
+        B({ x: cx + 50, w: 11, h: H(0.4), c: PAL.glass, win: "grid", roof: "flat", r });             // Bay Adelaide
+        B({ x: cx + 61, w: 9, h: H(0.33), c: PAL.mid[2], win: "strip", roof: "mast", r });
+        B({ x: cx + 26, w: 13, h: H(0.54), c: PAL.fcp, win: "mullion", roof: "fcp", r, glint: 0.03 }); // First Canadian Place
+        B({ x: cx + 40, w: 11, h: H(0.5), c: PAL.scotia, win: "strip", roof: "notch", r, glint: 0 });  // Scotia Plaza
+        B({ x: cx + 16, w: 11, h: H(0.41), c: PAL.td, win: "grid", roof: "flat", r, glint: 0 });       // TD Centre
+        B({ x: cx + 47, w: 10, h: H(0.45), c: PAL.mid[0], win: "mullion", roof: "crown", r });          // Brookfield Place
+        B({ x: cx + 70, w: 9, h: H(0.36), c: PAL.mid[1], win: "strip", roof: "curve", r });             // L Tower
+        B({ x: cx + 11, w: 7, h: H(0.3), c: PAL.rbc, win: "saw", roof: "saw", glint: 0 });              // Royal Bank Plaza
+        B({ x: cx + 17, w: 6, h: H(0.26), c: PAL.rbc, win: "saw", roof: "saw", glint: 0 });
+      }
+
+      // The raccoon's rooftop.
+      const coon = { x: cx - 32, w: 13, h: H(0.33) };
+      B({ ...coon, c: PAL.mid[3], win: "bands", roof: "flat" });
+      S.raccoon = { x: coon.x + 1, y: G - coon.h - 6 };
+
+      rogersCentre(g, domeL, domeW, G, Ht);
+      cnTower(g, cx, G, Ht);
+      S.beacons = [{ x: cx, y: G - Ht, period: 1.5, on: 0.75 }];
+      S.beacons.push({ x: cx + 26 + 3, y: G - H(0.54) - 6, period: 2.2, on: 0.35 });
+      S.beacons.push({ x: cx + 61 + 4, y: G - H(0.33) - 10, period: 2.7, on: 0.35 });
+
+      // Harbourfront mid-rises in front, kept low around the dome and tower base.
+      {
+        const r = seeded(1867);
+        for (let x = -6; x < W + 6;) {
+          const w = 9 + Math.floor(r() * 10);
+          const mid = x + w / 2;
+          const low = Math.abs(mid - cx) < 14 || (mid > domeL - 4 && mid < domeL + domeW + 4);
+          const h = low ? 3 + Math.floor(r() * 3) : Math.round(Ht * (0.035 + r() * 0.08)) + 3;
+          B({ x, w, h, c: PAL.front[Math.floor(r() * 3)], win: r() < 0.5 ? "grid" : "strip", roof: r() < 0.25 ? "step" : "flat", r, glint: 0.03 });
+          x += w + (r() < 0.2 ? 2 : -1);
+        }
+      }
+      return c;
+    };
+
+    const buildSky = (S) => {
+      const { W, H, G } = S;
+      const [c, g] = layer(W, H);
+      const img = g.createImageData(W, H);
+      ditherRows(img, W, 0, H, SKY, 1);
+      // Re-run so the horizon colour lands exactly at the ground line.
+      ditherRows(img, W, 0, G, SKY, 1.45);
+
+      // Late-afternoon sun with a stepped glow.
+      const { sx, sy, sr } = S;
+      const R = sr * 2.6;
+      const sun = rgb("#fff3d6");
+      const core = rgb("#fffbef");
+      const glow = rgb("#ffe9c2");
+      for (let y = Math.max(0, Math.floor(sy - R)); y < Math.min(G, Math.ceil(sy + R)); y++) {
+        for (let x = Math.max(0, Math.floor(sx - R)); x < Math.min(W, Math.ceil(sx + R)); x++) {
+          const d = Math.hypot(x - sx, y - sy);
+          const k = (y * W + x) * 4;
+          if (d <= sr) {
+            const col = d <= sr - 2 ? core : sun;
+            img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2];
+          } else if (d <= R) {
+            const step = Math.min(2, Math.floor(((d - sr) / (R - sr)) * 3));
+            const a = [0.55, 0.3, 0.13][step];
+            for (let ch = 0; ch < 3; ch++) img.data[k + ch] = Math.round(img.data[k + ch] * (1 - a) + glow[ch] * a);
+          }
+        }
+      }
+      g.putImageData(img, 0, 0);
+      return c;
+    };
+
+    const tree = (g, x, y, r) => {
+      const big = r() < 0.5 ? 1 : 0;
+      rect(g, x + 2, y - 2, 1, 3, "#36484c");
+      rect(g, x + 1, y - 6 - big, 3 + big, 1, "#4ea57f");
+      rect(g, x, y - 5 - big, 5 + big, 3 + big, "#3a8e70");
+      rect(g, x + 1, y - 2, 3 + big, 1, "#2c745f");
+      rect(g, x, y - 5 - big, 2, 2, "#6cc093");
+      rect(g, x + 3 + big, y - 4, 2, 2, "#2c745f");
+    };
+
+    const buildQuay = (S) => {
+      const { W, H, G, wireY } = S;
+      const [c, g] = layer(W, H);
+      const r = seeded(509);
+      rect(g, 0, G, W, 1, "#b9e8dc");
+      rect(g, 0, G + 1, W, 1, "#86c6c2");
+      rect(g, 0, G + 2, W, 1, "#3c7e96");
+      rect(g, 0, G + 3, W, 7, "#215a7a");
+      rect(g, 0, G + 3, W, 1, "#1a4d6a");
+      rect(g, 0, G + 9, W, 1, "#5f92a6");
+      rect(g, 0, G + 10, W, 1, "#dcefe8");
+      rect(g, 0, G + 11, W, 1, "#7ca9b1");
+      for (let x = Math.floor(r() * 7); x < W; x += 7) rect(g, x, G + 11, 1, 1, "#5f8f9a");
+
+      const poles = [];
+      for (let x = 20; x < W; x += 52) {
+        poles.push(x);
+        rect(g, x, wireY - 1, 1, G + 2 - wireY + 1, "#2d4c5f");
+        rect(g, x - 1, wireY, 3, 1, "#2d4c5f");
+        rect(g, x, wireY - 2, 1, 1, "#5b7a8b");
+      }
+      for (let x = 3 + Math.floor(r() * 8); x < W - 2; x += 9 + Math.floor(r() * 8)) {
+        if (poles.some((p) => p >= x - 2 && p <= x + 7)) continue;
+        tree(g, x, G + 1, r);
+      }
+      return c;
+    };
+
+    const buildStreetcar = () => {
+      const L = 64;
+      const top = 6;
+      const [c, g] = layer(L, top + 12);
+      const RED = "#da373f", RED2 = "#bb2b36", DARK = "#1d2935", PANE = "#3e6077", GLARE = "#9fcadb";
+      const WHITE = "#f4f0e8", ROOF = "#dce4e6", ROOF2 = "#a6b5ba", SKIRT = "#17222c", JOINT = "#2b2329";
+      const joints = [13, 26, 38, 51];
+      const doors = [6, 31, 44, 56];
+
+      for (let by = 0; by < 11; by++) {
+        let x0 = 0, x1 = L;
+        if (by === 0) { x0 = 2; x1 = L - 4; }
+        else if (by === 1) { x0 = 1; x1 = L - 2; }
+        else if (by === 2) { x1 = L - 1; }
+        const col = by === 0 ? ROOF : by === 1 || by === 6 || by === 8 ? RED : by <= 5 ? DARK : by === 7 ? WHITE : by === 9 ? RED2 : SKIRT;
+        rect(g, x0, top + by, x1 - x0, 1, col);
+      }
+      // Windows.
+      let seg = 0;
+      for (let x = 1; x < L - 5; x++) {
+        if (joints.includes(x)) { seg = x; continue; }
+        if ((x - seg) % 5 === 0) continue;
+        rect(g, x, top + 3, 1, 3, PANE);
+        if ((x - seg) % 5 === 1) rect(g, x, top + 3, 1, 1, GLARE);
+      }
+      // Doors.
+      for (const d of doors) {
+        rect(g, d, top + 3, 4, 3, PANE);
+        rect(g, d, top + 6, 4, 4, "#a8262f");
+        rect(g, d - 1, top + 2, 1, 8, "#7d1e29");
+        rect(g, d + 4, top + 2, 1, 8, "#7d1e29");
+        rect(g, d + 1, top + 3, 1, 1, GLARE);
+      }
+      // Articulations.
+      for (const j of joints) {
+        rect(g, j, top + 1, 1, 10, JOINT);
+        rect(g, j, top, 1, 1, ROOF2);
+      }
+      // Nose: windshield, destination sign, headlights.
+      rect(g, L - 5, top + 1, 3, 5, DARK);
+      rect(g, L - 2, top + 2, 1, 4, DARK);
+      rect(g, L - 4, top + 2, 3, 1, "#ffb13b");
+      rect(g, L - 4, top + 4, 1, 1, GLARE);
+      rect(g, L - 1, top + 8, 1, 1, "#fff4c6");
+      rect(g, L - 2, top + 8, 1, 1, "#ffe08a");
+      rect(g, 0, top + 8, 1, 1, "#ff5a4f");
+      rect(g, 1, top + 3, 3, 1, "#ffb13b");
+      // Roof equipment and the pantograph touching the wire.
+      for (const [a, b] of [[15, 24], [40, 49]]) {
+        rect(g, a, top - 1, b - a, 1, ROOF2);
+        rect(g, a + 1, top - 2, b - a - 2, 1, ROOF);
+      }
+      rect(g, 29, top - 1, 7, 1, "#3a4852");
+      rect(g, 30, top - 2, 1, 1, "#3a4852");
+      rect(g, 31, top - 3, 1, 1, "#3a4852");
+      rect(g, 32, top - 4, 1, 1, "#3a4852");
+      rect(g, 31, top - 5, 1, 1, "#3a4852");
+      rect(g, 28, top - 6, 7, 1, "#2a3640");
+      // Bogies.
+      for (const b of [6, 32, 57]) {
+        rect(g, b - 4, top + 11, 3, 1, "#0f1b24");
+        rect(g, b + 1, top + 11, 3, 1, "#0f1b24");
+        rect(g, b - 3, top + 11, 1, 1, "#5b6b75");
+        rect(g, b + 2, top + 11, 1, 1, "#5b6b75");
+      }
+      return c;
+    };
+
+    const buildCloud = (w, h, r) => {
+      const [c, g] = layer(w, h);
+      const mask = new Uint8Array(w * h);
+      const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 1;
+      for (let y = h - 4; y < h; y++) for (let x = 2; x < w - 2; x++) mask[y * w + x] = 1;
+      const bumps = 3 + Math.floor(r() * 3);
+      for (let i = 0; i < bumps; i++) {
+        const rad = Math.round(h * 0.3 + r() * (h * 0.42));
+        const bx = Math.round(rad + r() * Math.max(1, w - 2 * rad));
+        const by = h - 3 - Math.round(r() * rad * 0.4);
+        for (let y = by - rad; y <= by + rad; y++) {
+          for (let x = bx - rad; x <= bx + rad; x++) {
+            if (x < 0 || x >= w || y < 0 || y >= h) continue;
+            if ((x - bx) ** 2 + (y - by) ** 2 <= rad * rad + rad * 0.6) mask[y * w + x] = 1;
+          }
+        }
+      }
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (!on(x, y)) continue;
+          let col = "#fff8ef";
+          if (y === h - 1 || !on(x, y + 1)) col = "#f1bfb5";
+          else if (y >= h - 3) col = "#f8dad0";
+          else if (!on(x, y - 1)) col = "#ffffff";
+          else if (!on(x + 1, y) && y > h * 0.45) col = "#f8dad0";
+          rect(g, x, y, 1, 1, col);
+        }
+      }
+      return c;
+    };
+
+    /* ---------- build ---------- */
+
+    let S = null;
+
+    const build = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const P = Math.max(2, Math.round(Math.sqrt(vw * vh) / 300));
+      const W = Math.ceil(vw / P);
+      const H = Math.ceil(vh / P);
+      canvas.width = W;
+      canvas.height = H;
+      canvas.style.width = W * P + "px";
+      canvas.style.height = H * P + "px";
+      canvas.style.left = Math.floor((vw - W * P) / 2) + "px";
+      canvas.style.bottom = "0px";
+      ctx.imageSmoothingEnabled = false;
+
+      const QH = 12;
+      const waterH = clamp(Math.round(H * 0.19), 18, 90);
+      const G = H - waterH - QH;
+      const Ht = clamp(Math.round((G - 16) * 0.86), 80, 180);
+      const cx = Math.round(W / 2 - Math.min(40, W * 0.12));
+
+      S = {
+        W, H, G, QH, Ht, cx, waterH,
+        wireY: G - 9,
+        sx: Math.max(12, Math.round(cx - Ht * 0.55)),
+        sy: G - Math.round(Ht * 0.36),
+        sr: clamp(Math.round(Ht * 0.06) + 3, 7, 14),
+        k: clamp((Ht * 0.7) / waterH, 1, 2.4),
+      };
+
+      S.sky = buildSky(S);
+      S.city = buildCity(S);
+      S.quay = buildQuay(S);
+      S.car = buildStreetcar();
+
+      const [tc, tg] = layer(W, G);
+      tg.drawImage(S.city, 0, 0);
+      tg.globalCompositeOperation = "source-atop";
+      tg.fillStyle = "rgba(30, 102, 150, 0.5)";
+      tg.fillRect(0, 0, W, G);
+      S.cityTint = tc;
+
+      const [wc, wg] = layer(W, waterH);
+      const img = wg.createImageData(W, waterH);
+      ditherRows(img, W, 0, waterH, WATER, 0.9);
+      wg.putImageData(img, 0, 0);
+      rect(wg, 0, 0, W, 1, "#164a6c");
+      S.waterBase = wc;
+
+      const r = seeded(1834);
+      S.clouds = [];
+      const count = 4 + Math.round(W / 90);
+      for (let i = 0; i < count; i++) {
+        const w = 22 + Math.floor(r() * 28);
+        const h = 9 + Math.floor(r() * 7);
+        const y = Math.round(6 + r() * Math.max(10, G * 0.5 - h));
+        S.clouds.push({ c: buildCloud(w, h, r), w, y, x0: r() * (W + w), v: 1 + (1 - y / G) * 2.6 });
+      }
+
+      S.sparkles = [];
+      const n = Math.round((W * waterH) / 240);
+      for (let i = 0; i < n; i++) {
+        S.sparkles.push({
+          x: r() * W, y: 2 + Math.floor(r() * (waterH - 2)), len: 2 + Math.floor(r() * 3),
+          sp: 0.8 + r() * 1.8, ph: r() * Math.PI * 2, c: r() < 0.5 ? "#bfeaff" : "#e6fbff",
+        });
+      }
+
+      S.gulls = [0, 1, 2].map((i) => ({
+        y: Math.round(G * (0.22 + i * 0.11) + r() * 8), v: 6 + i * 2.2 + r() * 2, off: r() * 400, ph: r() * 6,
+      }));
+    };
+
+    /* ---------- frame ---------- */
+
+    const GULL = [
+      ["d...d", ".wgw."],
+      [".....", "dwgwd"],
+      [".wgw.", "d...d"],
+    ];
+    const GULL_PAL = { w: "#fbfbf5", g: "#c9d4d9", d: "#5a6a75" };
+    const RACCOON = [
+      ".......g...g",
+      ".d.....ggggg",
+      "l......kwkwk",
+      "d..ggggglnl.",
+      ".ldgggggggg.",
+      "...g.g..g.g.",
+    ];
+    const RACCOON_PAL = { g: "#8e9b9f", k: "#27343d", w: "#fff3c4", l: "#dfe2d6", n: "#1a2329", d: "#3b4b55" };
+
+    const draw = (t, still) => {
+      const { W, H, G, QH, waterH } = S;
+      const wy = G + QH;
+
+      ctx.drawImage(S.sky, 0, 0);
+
+      for (const cl of S.clouds) {
+        const span = W + cl.w + 20;
+        const x = Math.round(((cl.x0 + t * cl.v) % span + span) % span) - cl.w - 10;
+        ctx.drawImage(cl.c, x, cl.y);
+      }
+
+      for (const gl of S.gulls) {
+        const span = W + 60;
+        const x = Math.round(W + 20 - ((t * gl.v + gl.off) % span));
+        const y = gl.y + Math.round(Math.sin(t * 0.9 + gl.ph) * 2);
+        const f = [0, 1, 2, 1][Math.floor(t * 5 + gl.ph) % 4];
+        sprite(ctx, GULL[f], x, y, GULL_PAL);
+      }
+
+      ctx.drawImage(S.city, 0, 0);
+
+      for (const b of S.beacons) {
+        const lit = (t % b.period) < b.on;
+        rect(ctx, b.x, b.y, 1, 1, lit ? "#ff3b30" : "#9a3a36");
+      }
+
+      const blink = !still && (t % 4.3) < 0.14;
+      const rows = RACCOON.map((row, j) => {
+        let out = blink ? row.replace(/w/g, "k") : row;
+        if (!still && (t % 6.5) < 0.5 && j <= 2) out = "." + out.slice(1).replace(/^d/, ".");
+        return out;
+      });
+      sprite(ctx, rows, S.raccoon.x, S.raccoon.y, RACCOON_PAL);
+
+      ctx.drawImage(S.quay, 0, 0);
+
+      // Streetcar along Queens Quay.
+      const L = S.car.width;
+      const speed = 20;
+      const span = W + L + speed * 4;
+      const cx = still ? Math.round(W * 0.58 - L / 2) : Math.round((t * speed + W * 0.35) % span) - L;
+      rect(ctx, cx + 2, G + 8, L - 4, 2, "#163f57");
+      ctx.drawImage(S.car, cx, G + 9 - (S.car.height - 1));
+      ctx.globalAlpha = 0.55;
+      rect(ctx, 0, S.wireY, W, 1, "#1d3b50");
+      ctx.globalAlpha = 1;
+
+      // Lake Ontario with a wobbling reflection.
+      ctx.drawImage(S.waterBase, 0, wy);
+      for (let r = 1; r < waterH; r++) {
+        const src = G - 1 - Math.floor((r - 1) * S.k);
+        if (src < 0) break;
+        const amp = 0.4 + (r / waterH) * 1.6;
+        const off = still ? 0 : Math.round(Math.sin(r * 0.9 - t * 2.1) * amp);
+        ctx.globalAlpha = (r % 2 ? 0.7 : 0.5) * (1 - (r / waterH) * 0.5);
+        ctx.drawImage(S.cityTint, 0, src, W, 1, off, wy + r, W, 1);
+      }
+      ctx.globalAlpha = 1;
+
+      for (const s of S.sparkles) {
+        if (Math.sin(t * s.sp + s.ph) < 0.7) continue;
+        const x = Math.round((((s.x - t * 3) % W) + W) % W);
+        rect(ctx, x, wy + s.y, s.len, 1, s.c);
+      }
+
+      for (let r = 2; r < waterH; r += 2) {
+        const w = 1 + Math.round((r / waterH) * 5 * (0.6 + 0.4 * Math.sin(t * 3 + r)));
+        const x = S.sx - (w >> 1) + (still ? 0 : Math.round(Math.sin(t * 1.3 + r * 0.7) * 1.5));
+        rect(ctx, x, wy + r, w, 1, r % 4 ? "#ffe6a8" : "#fff4d6");
+      }
+    };
+
+    /* ---------- loop ---------- */
+
+    let raf = 0;
+    const loop = (now) => {
+      draw(now / 1000, false);
+      raf = requestAnimationFrame(loop);
+    };
+    const start = () => {
+      cancelAnimationFrame(raf);
+      build();
+      if (reduceMotion.matches) draw(12, true);
+      else raf = requestAnimationFrame(loop);
+    };
+
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(start, 120);
+    });
+    reduceMotion.addEventListener?.("change", start);
+    start();
+  })();
+  </script>
+</body>
+</html>
